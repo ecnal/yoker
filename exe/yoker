@@ -1,0 +1,177 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Add the lib directory to the load path
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+
+require "yoker"
+require "yoker/cli/base"
+require "yoker/cli/init"
+require "yoker/cli/update"
+
+module Yoker
+  module CLI
+    class Main < Base
+      desc "init", "Initialize development environment setup for Rails application"
+      method_option :database,
+                    type: :string,
+                    enum: %w[postgresql mysql sqlite3],
+                    desc: "Database adapter to use"
+
+      method_option :version_manager,
+                    type: :string,
+                    enum: %w[mise rbenv rvm none],
+                    desc: "Ruby version manager to use"
+
+      method_option :container,
+                    type: :string,
+                    enum: %w[docker-compose docker none],
+                    desc: "Containerization approach"
+
+      method_option :ruby_version,
+                    type: :string,
+                    desc: "Ruby version to use"
+
+      method_option :interactive,
+                    type: :boolean,
+                    default: false,
+                    aliases: %w[-i],
+                    desc: "Run in interactive mode"
+
+      method_option :force,
+                    type: :boolean,
+                    default: false,
+                    aliases: %w[-f],
+                    desc: "Overwrite existing files"
+
+      def init
+        Init.new([], options).generate
+      end
+
+      desc "update", "Update existing development environment setup"
+      method_option :database,
+                    type: :string,
+                    enum: %w[postgresql mysql sqlite3],
+                    desc: "Change database adapter"
+
+      method_option :version_manager,
+                    type: :string,
+                    enum: %w[mise rbenv rvm none],
+                    desc: "Change Ruby version manager"
+
+      method_option :container,
+                    type: :string,
+                    enum: %w[docker-compose docker none],
+                    desc: "Change containerization approach"
+
+      method_option :ruby_version,
+                    type: :string,
+                    desc: "Update Ruby version"
+
+      method_option :add_service,
+                    type: :array,
+                    enum: %w[redis sidekiq mailcatcher],
+                    desc: "Add additional services"
+
+      method_option :remove_service,
+                    type: :array,
+                    enum: %w[redis sidekiq mailcatcher],
+                    desc: "Remove services"
+
+      method_option :interactive,
+                    type: :boolean,
+                    default: false,
+                    aliases: %w[-i],
+                    desc: "Run in interactive mode"
+
+      method_option :backup,
+                    type: :boolean,
+                    default: true,
+                    desc: "Backup existing files before updating"
+
+      method_option :dry_run,
+                    type: :boolean,
+                    default: false,
+                    desc: "Show what would be changed without making changes"
+
+      def update
+        Update.new([], options).execute
+      end
+
+      desc "version", "Show yoker version"
+      def version
+        puts "yoker #{Yoker::VERSION}"
+      end
+
+      desc "status", "Show current development environment status"
+      def status
+        detect_rails_app!
+
+        info "Development Environment Status"
+        puts ""
+
+        # Rails detection
+        if Detectors::RailsDetector.rails_app?
+          success "Rails application detected"
+          if version = Detectors::RailsDetector.rails_version
+            puts "  Rails version: #{version}"
+          end
+        else
+          error "Not a Rails application"
+          return
+        end
+
+        # Database detection
+        if db = Detectors::DatabaseDetector.detect
+          success "Database: #{db}"
+        else
+          warning "No database adapter detected"
+        end
+
+        # Version manager detection
+        if vm = Detectors::VersionManagerDetector.detect
+          success "Version manager: #{vm}"
+          if ruby_version = Detectors::VersionManagerDetector.ruby_version_from_file
+            puts "  Ruby version: #{ruby_version}"
+          end
+        else
+          warning "No version manager detected"
+        end
+
+        # Container detection
+        if File.exist?("docker-compose.yml")
+          success "Docker Compose configuration found"
+        elsif File.exist?("Dockerfile")
+          success "Dockerfile found"
+        else
+          info "No containerization setup detected"
+        end
+
+        # Setup script detection
+        if File.exist?("bin/setup")
+          if File.executable?("bin/setup")
+            success "Setup script ready (bin/setup)"
+          else
+            warning "Setup script exists but not executable (bin/setup)"
+          end
+        else
+          info "No setup script found"
+        end
+      end
+
+      # Default task when no command is provided
+      def self.exit_on_failure?
+        true
+      end
+    end
+  end
+end
+
+# Run the CLI
+begin
+  Yoker::CLI::Main.start(ARGV)
+rescue StandardError => e
+  puts "\n❌ Error: #{e.message}"
+  puts e.backtrace.join("\n") if ENV["DEBUG"]
+  exit 1
+end

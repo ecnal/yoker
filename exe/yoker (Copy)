@@ -1,0 +1,87 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+
+require_relative "../lib/yoker"
+require_relative "../lib/yoker/cli/init"
+
+module Yoker
+  module CLI
+    class Main < Base
+      desc "init", "Initialize development environment setup for Rails application"
+      def init
+        Init.new.generate
+      end
+
+      desc "update", "Update existing development environment setup"
+      def update
+        Update.new.run
+      end
+
+      desc "version", "Show yoker version"
+      def version
+        puts "yoker #{Yoker::VERSION}"
+      end
+
+      desc "status", "Show current development environment status"
+      def status
+        detect_rails_app!
+
+        info "Development Environment Status"
+        puts ""
+
+        # Rails detection
+        if Detectors::RailsDetector.rails_app?
+          success "Rails application detected"
+          if version = Detectors::RailsDetector.rails_version
+            puts "  Rails version: #{version}"
+          end
+        else
+          error "Not a Rails application"
+          return
+        end
+
+        # Database detection
+        if db = Detectors::DatabaseDetector.detect
+          success "Database: #{db}"
+        else
+          warning "No database adapter detected"
+        end
+
+        # Version manager detection
+        if vm = Detectors::VersionManagerDetector.detect
+          success "Version manager: #{vm}"
+          if ruby_version = Detectors::VersionManagerDetector.ruby_version_from_file
+            puts "  Ruby version: #{ruby_version}"
+          end
+        else
+          warning "No version manager detected"
+        end
+
+        # Container detection
+        if File.exist?("docker-compose.yml")
+          success "Docker Compose configuration found"
+        elsif File.exist?("Dockerfile")
+          success "Dockerfile found"
+        else
+          info "No containerization setup detected"
+        end
+
+        # Setup script detection
+        if File.exist?("bin/setup")
+          if File.executable?("bin/setup")
+            success "Setup script ready (bin/setup)"
+          else
+            warning "Setup script exists but not executable (bin/setup)"
+          end
+        else
+          info "No setup script found"
+        end
+      end
+    end
+  end
+end
+
+# Only run if this file is executed directly
+Yoker::CLI::Main.start(ARGV) if __FILE__ == $PROGRAM_NAME

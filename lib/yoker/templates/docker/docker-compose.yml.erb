@@ -1,0 +1,117 @@
+services:
+  db:
+<% if database == "postgresql" -%>
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: <%= app_name %>_development
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+<% elsif database == "mysql" -%>
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: <%= app_name %>_development
+      MYSQL_USER: rails
+      MYSQL_PASSWORD: password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-ppassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+<% end -%>
+
+  web:
+    build: .
+    command: bash -c "rm -f tmp/pids/server.pid && bundle exec rails s -b '0.0.0.0'"
+    volumes:
+      - .:/rails
+      - gem_cache:/usr/local/bundle
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+<% if additional_services&.include?("redis") -%>
+      redis:
+        condition: service_started
+<% end -%>
+    environment:
+<% if database == "postgresql" -%>
+      DATABASE_URL: postgresql://postgres:password@db:5432/<%= app_name %>_development
+<% elsif database == "mysql" -%>
+      DATABASE_URL: mysql2://rails:password@db:3306/<%= app_name %>_development
+<% end -%>
+      RAILS_ENV: development
+<% if additional_services&.include?("redis") -%>
+      REDIS_URL: redis://redis:6379/0
+<% end -%>
+<% if additional_services&.include?("mailcatcher") -%>
+      SMTP_HOST: mailcatcher
+      SMTP_PORT: 1025
+<% end -%>
+    stdin_open: true
+    tty: true
+
+<% if additional_services&.include?("redis") -%>
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+<% end -%>
+<% if additional_services&.include?("sidekiq") -%>
+  sidekiq:
+    build: .
+    command: bundle exec sidekiq
+    volumes:
+      - .:/rails
+      - gem_cache:/usr/local/bundle
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+<% if database == "postgresql" -%>
+      DATABASE_URL: postgresql://postgres:password@db:5432/<%= app_name %>_development
+<% elsif database == "mysql" -%>
+      DATABASE_URL: mysql2://rails:password@db:3306/<%= app_name %>_development
+<% end -%>
+      REDIS_URL: redis://redis:6379/0
+      RAILS_ENV: development
+
+<% end -%>
+<% if additional_services&.include?("mailcatcher") -%>
+  mailcatcher:
+    image: schickling/mailcatcher
+    ports:
+      - "1080:1080"
+      - "1025:1025"
+
+<% end -%>
+volumes:
+  gem_cache:
+<% if database == "postgresql" -%>
+  postgres_data:
+<% elsif database == "mysql" -%>
+  mysql_data:
+<% end -%>
+<% if additional_services&.include?("redis") -%>
+  redis_data:
+<% end -%>
